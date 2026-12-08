@@ -82,3 +82,9 @@ checksums at build time.
 2. Set `FACE_SERVICE_KEY` (at least 32 chars, generate with `openssl rand -hex 32`).
 3. Size: 2 vCPU / 2 GB RAM, health check `GET /healthz`, HTTPS only.
 4. In the platform's Vercel project set `FACE_SERVICE_URL=https://<host>` and the same `FACE_SERVICE_KEY`.
+
+
+## `POST /v1/analyze` (bus cabin cameras)
+Same HMAC signing as `/v1/template` (path `/v1/analyze`). Query `people`, `faces`, `pad` (default true), `max_faces` (1–30, default 20).
+Returns `people {count, boxes, scores}` (YOLOX-s person detector, Apache-2.0) and every face with its 512-d template,
+quality and PAD, largest first. Used by CampusFleet for head counts and "Scan my face on the bus". Nothing is stored.

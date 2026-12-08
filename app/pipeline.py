@@ -217,3 +217,33 @@ def decode_image(data: bytes) -> np.ndarray:
 
 def cosine_distance(a: list[float], b: list[float]) -> float:
     return float(1.0 - np.dot(np.asarray(a), np.asarray(b)))
+
+
+# ── all faces in a picture (bus cabin camera: several riders at once) ────
+@dataclass
+class FaceEntry:
+    bbox: list[int]
+    template: list[float] | None
+    quality: Quality
+    pad: PadResult | None
+
+
+def analyze_faces(pipe: "FacePipeline", img: np.ndarray, run_pad: bool, max_faces: int) -> tuple[int, list[FaceEntry]]:
+    """Every detected face (largest first, up to max_faces) with template, quality and optional PAD."""
+    faces = pipe.detect(img)
+    ordered = sorted(faces, key=lambda f: f[2] * f[3], reverse=True)[:max_faces]
+    out: list[FaceEntry] = []
+    for face in ordered:
+        aligned = pipe.align(img, face)
+        feat = pipe.embed(aligned)
+        norm = np.linalg.norm(feat)
+        bbox = tuple(float(v) for v in face[:4])
+        out.append(
+            FaceEntry(
+                [int(v) for v in bbox],
+                (feat / norm).round(6).tolist() if norm > 1e-9 else None,
+                pipe._quality(face, aligned),
+                pipe.pad(img, bbox) if run_pad else None,
+            )
+        )
+    return len(faces), out

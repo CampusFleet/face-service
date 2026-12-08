@@ -10,6 +10,11 @@ designated reviewer is recorded at the bottom before the pilot starts.
 | Passive anti-spoofing (PAD) | MiniFASNetV2, scale 2.7, 80×80 | `2.7_80x80_MiniFASNetV2.onnx` (converted from `.pth`) | [minivision-ai/Silent-Face-Anti-Spoofing](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing) | Apache-2.0 (repo `LICENSE`) | `1cb86b65…94419` |
 | Passive anti-spoofing (PAD) | MiniFASNetV1SE, scale 4.0, 80×80 | `4_0_0_80x80_MiniFASNetV1SE.onnx` (converted from `.pth`) | same | Apache-2.0 | `0a4539e3…a978a9` |
 
+| People detection (head count) | YOLOX-s (COCO, class 0 = person), 640×640 | `person_detection_yolox_s_2022nov.onnx` (upstream `object_detection_yolox_2022nov.onnx`) | [opencv_zoo/object_detection_yolox](https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_yolox) (model by Megvii, [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX)) | Apache-2.0 (directory `LICENSE`, checked 2026-12-08) | `c5c2d13e…998063` |
+
+Chosen over Ultralytics YOLOv5/v8/v11 (AGPL-3.0: would force the platform's source open or a paid licence) and over
+RT-DETR (Apache-2.0, but ~3× slower on CPU). CPU time on 1024×768: ~0.2 s.
+
 Full checksums: [`models/MANIFEST.sha256`](models/MANIFEST.sha256).
 Verify with `python scripts/verify_models.py` (runs in CI and during the Docker build).
 
