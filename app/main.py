@@ -5,7 +5,8 @@ POST /v1/template   body: raw image bytes (image/jpeg or image/png), max 4 MB
                     query: pad=true|false (default true)
                     → { model_version, faces_detected, accepted, rejection_reasons,
                         template[128] | null, quality{...}, pad{...}, bbox }
-POST /v1/analyze    body: raw image bytes, max 4 MB. For bus cabin cameras (several people in view).
+POST /v1/analyze    body: raw image bytes, or one MPEG-TS video part from a bus recorder (video/mp2t; the
+                    sharpest of its first frames is used), max 4 MB. For bus cabin cameras (several people in view).
                     query: people=true|false (default true), faces=true|false (default true),
                            pad=true|false (default true), max_faces=1..30 (default 20)
                     → { model_version, people_model_version, people{count, boxes, scores} | null,

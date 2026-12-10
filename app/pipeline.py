@@ -202,15 +202,66 @@ class FacePipeline:
         return TemplateResult(len(faces), template, quality, pad, [int(v) for v in bbox])
 
 
+TS_PACKET = 188
+#: Frames read from a video segment when looking for the sharpest one (a 3 s part at 15-25 fps).
+MAX_VIDEO_FRAMES = 30
+
+
+def is_mpegts(data: bytes) -> bool:
+    """MPEG-TS (a bus recorder HLS part): sync byte 0x47 every 188 bytes."""
+    return len(data) >= TS_PACKET * 3 and all(data[i * TS_PACKET] == 0x47 for i in range(3))
+
+
+def _sharpness(img: np.ndarray) -> float:
+    return float(cv2.Laplacian(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var())
+
+
+def best_frame_from_ts(data: bytes, max_frames: int = MAX_VIDEO_FRAMES) -> np.ndarray:
+    """
+    Sharpest frame of a short MPEG-TS video part (H.264 or H.265, decoded by OpenCV's bundled FFmpeg).
+    A moving bus blurs many frames, so the sharpest of the first `max_frames` is used. Every 3rd frame is
+    scored to keep the work small. The file lives in a private temp file only while it is decoded.
+    """
+    import tempfile
+
+    with tempfile.NamedTemporaryFile(suffix=".ts", delete=True) as f:
+        f.write(data)
+        f.flush()
+        cap = cv2.VideoCapture(f.name, cv2.CAP_FFMPEG)
+        try:
+            best, best_score = None, -1.0
+            for i in range(max_frames):
+                ok, frame = cap.read()
+                if not ok or frame is None:
+                    break
+                if i % 3:
+                    continue
+                score = _sharpness(frame)
+                if score > best_score:
+                    best, best_score = frame, score
+        finally:
+            cap.release()
+    if best is None:
+        raise ValueError("Unsupported or corrupt video")
+    return best
+
+
 def decode_image(data: bytes) -> np.ndarray:
-    arr = np.frombuffer(data, dtype=np.uint8)
-    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if img is None:
-        raise ValueError("Unsupported or corrupt image")
-    # Cap work per request: longest side 1280 px
+    """JPEG/PNG picture, or a short MPEG-TS video part from a bus recorder (its sharpest frame is used)."""
+    # Pictures are capped at 1280 px. Recorder video keeps up to 1920 px: faces in a bus cabin are small
+    # (about 45 px on the 720×576 sub-stream), and 1080p is what makes them large enough to match.
+    limit = 1280
+    if is_mpegts(data):
+        img = best_frame_from_ts(data)
+        limit = 1920
+    else:
+        arr = np.frombuffer(data, dtype=np.uint8)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if img is None:
+            raise ValueError("Unsupported or corrupt image")
     h, w = img.shape[:2]
-    if max(h, w) > 1280:
-        s = 1280 / max(h, w)
+    if max(h, w) > limit:
+        s = limit / max(h, w)
         img = cv2.resize(img, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
     return img
 

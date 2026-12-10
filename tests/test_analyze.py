@@ -72,3 +72,19 @@ def test_detector_boxes_are_in_image_pixels():
     h, w = img.shape[:2]
     for x, y, bw, bh in res.boxes:
         assert 0 <= x and 0 <= y and x + bw <= w + 1 and y + bh <= h + 1
+
+
+def test_analyze_accepts_a_recorder_video_part():
+    """Bus recorders send H.265 MPEG-TS parts; the sharpest frame is analysed like a picture."""
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "group_hevc.ts"), "rb") as f:
+        body = f.read()
+    j = signed(body).json()
+    assert j["people"]["count"] == 3
+    assert j["faces_detected"] == 3
+
+
+def test_corrupt_video_part_is_rejected():
+    from app.pipeline import TS_PACKET
+
+    body = bytes([0x47] + [0] * (TS_PACKET - 1)) * 5  # TS sync bytes, no video
+    assert signed(body).status_code == 400

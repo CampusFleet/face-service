@@ -86,5 +86,11 @@ checksums at build time.
 
 ## `POST /v1/analyze` (bus cabin cameras)
 Same HMAC signing as `/v1/template` (path `/v1/analyze`). Query `people`, `faces`, `pad` (default true), `max_faces` (1–30, default 20).
+
+Body: a JPEG/PNG picture, or one MPEG-TS video part from a bus recorder (`content-type: video/mp2t`, max 4 MB).
+For video, OpenCV's bundled FFmpeg (LGPL build in `opencv-contrib-python-headless`) decodes the part (H.264 or H.265),
+every 3rd of the first 30 frames is scored for sharpness (Laplacian variance) and the sharpest is analysed. Video
+frames keep up to 1920 px (pictures 1280 px) because cabin faces are small. The part is written to a private temp
+file only while it is decoded. Used because the recorders' own snapshot call does not answer (Bus 4, Dec 2026).
 Returns `people {count, boxes, scores}` (YOLOX-s person detector, Apache-2.0) and every face with its 512-d template,
 quality and PAD, largest first. Used by CampusFleet for head counts and "Scan my face on the bus". Nothing is stored.
