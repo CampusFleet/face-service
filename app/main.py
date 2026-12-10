@@ -227,3 +227,36 @@ async def seats(request: Request):
         },
         headers={"x-request-id": request_id, "cache-control": "no-store"},
     )
+
+
+@app.post("/v1/frame")
+async def frame(request: Request):
+    """
+    One picture from a recorder video part (or a picture): the sharpest frame as JPEG (longest side ≤ 960 px) and
+    how many people are in it. Used to collect empty-bus reference pictures for the seat check. Not stored.
+    → { jpeg: base64, width, height, people }
+    """
+    request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+    body = await request.body()
+    if len(body) > MAX_BYTES:
+        raise HTTPException(413, "Body too large")
+    err = auth.verify(auth.get_key(), request.headers.get("x-cf-timestamp"), request.headers.get("x-cf-signature"), request.method, request.url.path, body)
+    if err:
+        log.warning("auth rejected request_id=%s reason=%s", request_id, err)
+        raise HTTPException(401, "Unauthorized")
+    try:
+        img = decode_image(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    h, w = img.shape[:2]
+    if max(h, w) > 960:
+        s = 960 / max(h, w)
+        img = cv2.resize(img, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+    pr = await run_in_threadpool(people.detect, img)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+    if not ok:
+        raise HTTPException(500, "Could not encode the picture")
+    return JSONResponse(
+        {"jpeg": base64.b64encode(buf.tobytes()).decode(), "width": img.shape[1], "height": img.shape[0], "people": pr.count},
+        headers={"x-request-id": request_id, "cache-control": "no-store"},
+    )

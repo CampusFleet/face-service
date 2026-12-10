@@ -121,3 +121,14 @@ def test_seat_check_needs_references_and_valid_boxes():
     img = np.full((240, 320, 3), 100, np.uint8)
     assert _signed_json("/v1/seats", {"frame": _b64(img), "seats": {"1A": [0, 0, 0.5, 0.5]}, "references": []}).status_code == 400
     assert _signed_json("/v1/seats", {"frame": _b64(img), "seats": {"1A": [0, 0, 2, 0.5]}, "references": [_b64(img)]}).status_code == 400
+
+
+def test_frame_returns_a_jpeg_and_people_count():
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "group_hevc.ts"), "rb") as f:
+        body = f.read()
+    ts = str(int(time.time()))
+    r = client.post("/v1/frame", content=body, headers={"content-type": "video/mp2t", "x-cf-timestamp": ts, "x-cf-signature": auth.sign(KEY, ts, "POST", "/v1/frame", body)})
+    j = r.json()
+    assert r.status_code == 200 and j["people"] == 3 and max(j["width"], j["height"]) <= 960
+    import base64
+    assert base64.b64decode(j["jpeg"])[:3] == b"\xff\xd8\xff"

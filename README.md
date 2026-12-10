@@ -104,3 +104,8 @@ references: no seats scored), `people`, `not_on_seat` and per seat `score` (0-1 
 `null` when hidden behind someone nearer the camera), `change`, `head`, `hidden`, `far` (too small to judge).
 Method in `app/seats.py`. Tested on Bus 4 CH1 (Dec 2026): rows 1-3 caught 12/13 occupied seats with no empty seat
 flagged; 0 of 341 seats flagged on 11 empty-bus pictures; a turned camera detected on all 3 frames tried.
+
+## `POST /v1/frame`
+Same signing (path `/v1/frame`). Body: a picture or one recorder MPEG-TS part. Returns the sharpest frame as base64
+JPEG (longest side ≤ 960 px) plus the people count. The platform uses it to collect empty-bus reference pictures for
+the seat check (taken automatically when the bus is parked and nobody is seen).
