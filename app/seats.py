@@ -71,6 +71,11 @@ def _layout_edges(img: np.ndarray) -> np.ndarray:
     return cv2.GaussianBlur(cv2.Canny(cv2.GaussianBlur(g, (5, 5), 0), 40, 120).astype(np.float32), (9, 9), 0)
 
 
+def _row(code: str) -> int:
+    digits = "".join(ch for ch in code if ch.isdigit())
+    return int(digits) if digits else 0
+
+
 def _boxes_px(seats: dict[str, list[float]], w: int, h: int) -> dict[str, tuple[int, int, int, int]]:
     out = {}
     for k, (x1, y1, x2, y2) in seats.items():
@@ -123,8 +128,10 @@ def check_seats(img: np.ndarray, seats: dict[str, list[float]], references: list
     for k, box in B.items():
         x1, y1, x2, y2 = box
         area = (x2 - x1) * (y2 - y1)
-        # Hidden: mostly covered by a person who sits in another seat nearer the camera (lower in the picture).
+        # Mostly covered by a person: hidden if that person sits in a seat nearer the camera (lower row number);
+        # if the person was not matched to any seat, they are sitting in this one (head not found, e.g. hood).
         hidden = False
+        covered_by_unmatched = False
         if k not in head_on:
             for i, pb in enumerate(people_boxes):
                 if seat_of.get(i) == k:
@@ -132,12 +139,16 @@ def check_seats(img: np.ndarray, seats: dict[str, list[float]], references: list
                 ix = max(0, min(x2, pb[0] + pb[2]) - max(x1, pb[0]))
                 iy = max(0, min(y2, pb[1] + pb[3]) - max(y1, pb[1]))
                 if pb[1] + pb[3] > y2 and ix * iy / max(area, 1) >= HIDDEN_COVER:
-                    hidden = True
-                    break
+                    other = seat_of.get(i)
+                    if other is None:
+                        covered_by_unmatched = True
+                    elif _row(other) < _row(k):
+                        hidden = True
+                        break
         c = patch(cur, box)
         sim = max(0.5 * _ncc(c[0], patch(r, box)[0]) + 0.5 * _ncc(c[1], patch(r, box)[1]) for r in rp)
         change = float(np.clip((SIM_EMPTY - sim) / (SIM_EMPTY - SIM_FULL), 0, 1))
-        head = k in head_on
+        head = k in head_on or (covered_by_unmatched and not hidden)
         far = (y2 - y1) / h < FAR_BELOW
         if hidden:
             result.seats.append(SeatResult(k, None, round(change, 3), False, True, far))
