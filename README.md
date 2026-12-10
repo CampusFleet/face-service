@@ -94,3 +94,13 @@ frames keep up to 1920 px (pictures 1280 px) because cabin faces are small. The 
 file only while it is decoded. Used because the recorders' own snapshot call does not answer (Bus 4, Dec 2026).
 Returns `people {count, boxes, scores}` (YOLOX-s person detector, Apache-2.0) and every face with its 512-d template,
 quality and PAD, largest first. Used by CampusFleet for head counts and "Scan my face on the bus". Nothing is stored.
+
+## `POST /v1/seats` (bus seat check)
+Same HMAC signing (path `/v1/seats`). JSON body: `frame` (base64 picture or recorder MPEG-TS part), `seats`
+(`{"1A": [x1, y1, x2, y2]}` fractions of the picture, drawn once on an empty-bus picture), `cabin` (optional box:
+people outside it, e.g. seen through the windows or door, are ignored), `references` (1-16 base64 empty-bus
+pictures in different light). Returns `camera_moved` (the fixed parts of the bus no longer line up with the
+references: no seats scored), `people`, `not_on_seat` and per seat `score` (0-1 occupied, 0.7 = warning line;
+`null` when hidden behind someone nearer the camera), `change`, `head`, `hidden`, `far` (too small to judge).
+Method in `app/seats.py`. Tested on Bus 4 CH1 (Dec 2026): rows 1-3 caught 12/13 occupied seats with no empty seat
+flagged; 0 of 341 seats flagged on 11 empty-bus pictures; a turned camera detected on all 3 frames tried.

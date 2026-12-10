@@ -29,7 +29,12 @@ from fastapi.responses import JSONResponse
 
 from . import auth
 from .pipeline import MODEL_VERSION, FacePipeline, analyze_faces, decode_image
-from .people import PEOPLE_MODEL_VERSION, PeopleDetector
+import base64
+import json
+import cv2
+import numpy as np
+from .crowd import CROWD_MODEL_VERSION, CrowdDetector
+from .seats import check_seats
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 from verify_models import verify as verify_models  # noqa: E402
@@ -45,7 +50,10 @@ if _errors:
     raise RuntimeError(f"Model verification failed: {_errors}")
 
 pipeline = FacePipeline(MODELS_DIR)
-people = PeopleDetector(MODELS_DIR)
+# Head count and seat check: D-FINE-S Crowd (Apache-2.0) with tiles for the far rows (replaced YOLOX-s, which
+# missed about half of a full bus on Bus 4 CH1).
+people = CrowdDetector(MODELS_DIR)
+PEOPLE_MODEL_VERSION = CROWD_MODEL_VERSION
 app = FastAPI(title="Campus Fleet Face Service", version=MODEL_VERSION, docs_url=None, redoc_url=None)
 
 
@@ -134,7 +142,7 @@ async def analyze(request: Request):
     except ValueError:
         raise HTTPException(400, "max_faces must be a number")
     t0 = time.perf_counter()
-    people_res = await run_in_threadpool(people.detect, img) if want_people else None
+    people_res = await run_in_threadpool(people.detect, img) if want_people else None  # tiles on
     detected, faces = (await run_in_threadpool(analyze_faces, pipeline, img, run_pad, max_faces)) if want_faces else (0, [])
     ms = round((time.perf_counter() - t0) * 1000, 1)
     log.info("analyze request_id=%s people=%s faces=%d ms=%s", request_id, None if people_res is None else people_res.count, detected, ms)
@@ -153,6 +161,68 @@ async def analyze(request: Request):
                 }
                 for f in faces
             ],
+            "elapsed_ms": ms,
+        },
+        headers={"x-request-id": request_id, "cache-control": "no-store"},
+    )
+
+
+
+MAX_SEAT_BODY = 6 * 1024 * 1024
+MAX_REFERENCES = 16
+
+
+def _b64_image(v: str) -> np.ndarray:
+    return decode_image(base64.b64decode(v, validate=True))
+
+
+@app.post("/v1/seats")
+async def seats(request: Request):
+    """
+    Seat check for a bus cabin camera. JSON body:
+      { frame: base64 picture or recorder MPEG-TS part, seats: { "1A": [x1, y1, x2, y2], ... } (fractions of the
+        picture), cabin: [x1, y1, x2, y2] | null, references: [base64 empty-bus pictures, ...] }
+    → { camera_moved, alignment, people, not_on_seat, seats: [{ code, score | null, change, head, hidden, far }] }
+    Stateless: nothing is stored.
+    """
+    request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+    body = await request.body()
+    if len(body) > MAX_SEAT_BODY:
+        raise HTTPException(413, "Body too large")
+    err = auth.verify(auth.get_key(), request.headers.get("x-cf-timestamp"), request.headers.get("x-cf-signature"), request.method, request.url.path, body)
+    if err:
+        log.warning("auth rejected request_id=%s reason=%s", request_id, err)
+        raise HTTPException(401, "Unauthorized")
+    try:
+        j = json.loads(body)
+        seat_boxes = {str(k): [float(x) for x in v] for k, v in dict(j["seats"]).items()}
+        if not seat_boxes or len(seat_boxes) > 120 or any(len(v) != 4 or not all(0 <= x <= 1 for x in v) for v in seat_boxes.values()):
+            raise ValueError("seats must be up to 120 boxes of 4 fractions")
+        cabin = j.get("cabin")
+        cabin = [float(x) for x in cabin] if cabin else None
+        refs_raw = list(j.get("references") or [])[:MAX_REFERENCES]
+        frame = _b64_image(str(j["frame"]))
+        refs = [_b64_image(str(r)) for r in refs_raw]
+    except (ValueError, KeyError, TypeError) as e:
+        raise HTTPException(400, f"Bad request: {e}")
+    if not refs:
+        raise HTTPException(400, "At least one empty-bus reference picture is needed")
+    t0 = time.perf_counter()
+    pr = await run_in_threadpool(people.detect, frame)
+    try:
+        res = await run_in_threadpool(check_seats, frame, seat_boxes, refs, pr.boxes, cabin)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    ms = round((time.perf_counter() - t0) * 1000, 1)
+    log.info("seats request_id=%s moved=%s people=%d ms=%s", request_id, res.camera_moved, res.people, ms)
+    return JSONResponse(
+        {
+            "model_version": CROWD_MODEL_VERSION,
+            "camera_moved": res.camera_moved,
+            "alignment": res.alignment,
+            "people": res.people,
+            "not_on_seat": res.not_on_seat,
+            "seats": [{"code": s.code, "score": s.score, "change": s.change, "head": s.head, "hidden": s.hidden, "far": s.far} for s in res.seats],
             "elapsed_ms": ms,
         },
         headers={"x-request-id": request_id, "cache-control": "no-store"},

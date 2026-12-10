@@ -37,7 +37,7 @@ def test_analyze_counts_people_and_returns_every_face():
     r = signed(group_photo())
     assert r.status_code == 200
     j = r.json()
-    assert j["people_model_version"].startswith("yolox-s")
+    assert j["people_model_version"].startswith("dfine-s-crowd")
     assert j["people"]["count"] == 3
     assert j["faces_detected"] == 3
     assert len(j["faces"]) == 3
@@ -88,3 +88,36 @@ def test_corrupt_video_part_is_rejected():
 
     body = bytes([0x47] + [0] * (TS_PACKET - 1)) * 5  # TS sync bytes, no video
     assert signed(body).status_code == 400
+
+
+def _b64(img) -> str:
+    import base64
+    return base64.b64encode(cv2.imencode(".jpg", img)[1].tobytes()).decode()
+
+
+def _signed_json(path: str, payload: dict):
+    import json as _json
+    body = _json.dumps(payload).encode()
+    ts = str(int(time.time()))
+    return client.post(path, content=body, headers={"content-type": "application/json", "x-cf-timestamp": ts, "x-cf-signature": auth.sign(KEY, ts, "POST", path, body)})
+
+
+def test_seat_check_empty_scene_and_moved_camera():
+    # A real photo stands in for the empty cabin (fixed structure the camera always sees).
+    empty = cv2.resize(cv2.imread(os.path.join(GOLDEN, "biden.jpg")), (640, 480))
+    # 1A: an empty corner. 1B: where the person in the photo sits (their head is on it).
+    seats = {"1A": [0.0, 0.75, 0.15, 1.0], "1B": [0.25, 0.05, 0.75, 0.7]}
+    same = _signed_json("/v1/seats", {"frame": _b64(empty), "seats": seats, "references": [_b64(empty)]}).json()
+    assert same["camera_moved"] is False
+    by = {x["code"]: x for x in same["seats"]}
+    assert by["1A"]["score"] < 0.7
+    assert by["1B"]["head"] is True and by["1B"]["score"] >= 0.7
+    turned = np.roll(empty, 160, axis=1)  # camera turned sideways
+    moved = _signed_json("/v1/seats", {"frame": _b64(turned), "seats": seats, "references": [_b64(empty)]}).json()
+    assert moved["camera_moved"] is True and moved["seats"] == []
+
+
+def test_seat_check_needs_references_and_valid_boxes():
+    img = np.full((240, 320, 3), 100, np.uint8)
+    assert _signed_json("/v1/seats", {"frame": _b64(img), "seats": {"1A": [0, 0, 0.5, 0.5]}, "references": []}).status_code == 400
+    assert _signed_json("/v1/seats", {"frame": _b64(img), "seats": {"1A": [0, 0, 2, 0.5]}, "references": [_b64(img)]}).status_code == 400

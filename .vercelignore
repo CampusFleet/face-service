@@ -13,3 +13,5 @@ Dockerfile
 models/face_recognition_sface_2021dec.onnx
 models/auraface_glintr100.onnx
 models/auraface_glintr100_fp16w.onnx
+# Replaced by D-FINE-S Crowd (not loaded): keep the function bundle under the size limit
+models/person_detection_yolox_s_2022nov.onnx
